@@ -4,10 +4,11 @@ volumes:
   qdrant_data:
 
 x-vllm: &vllm
-  image: vllm/vllm-openai:v0.31.0
+  image: vllm/vllm-openai:v0.34.0
   restart: unless-stopped
   ipc: host
   environment:
+    HF_HUB_OFFLINE: ${HF_HUB_OFFLINE}
     VLLM_NO_USAGE_STATS: "1"
   volumes:
     - ./data/huggingface:/root/.cache/huggingface
@@ -22,7 +23,9 @@ x-vllm: &vllm
 services:
 
   server:
-    build: .
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.app
     container_name: aragog
     restart: unless-stopped
     depends_on:
@@ -39,7 +42,7 @@ services:
       - "host.docker.internal:host-gateway"
 
   qdrant:
-    image: docker.io/qdrant/qdrant:v1.20.0
+    image: docker.io/qdrant/qdrant:v1.20.2
     container_name: qdrant
     restart: unless-stopped
     ports:

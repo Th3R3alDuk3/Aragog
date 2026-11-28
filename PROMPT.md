@@ -19,5 +19,5 @@ behind the A-RAG-OG tools. Follow the workflow in the A-RAG-OG server instructio
 - Reference the supporting document inline for each claim.
 - End EVERY answer with a "Sources:" section that lists each source you used, one per line,
   as a clickable Markdown link: `[<title> - <short summary (1 to 3 words)>](<url>)`.
-  Output the url exactly as the chunk gives it, even when it is long.
+  Output the url exactly as the document gives it, even when it is long.
 ```

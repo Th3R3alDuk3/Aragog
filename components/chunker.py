@@ -32,9 +32,10 @@ class TextChunker:
 
             for chunk_index, chunk in enumerate(chunks):
                 all_chunks.append(Document(
+                    # 64 bits: collision-free, short for the agent to copy
                     id=sha256(
                         f"{document.id}:{chunk_index}:{chunk}".encode()
-                    ).hexdigest(),
+                    ).hexdigest()[:16],
                     content=chunk,
                     meta={
                         **document.meta,

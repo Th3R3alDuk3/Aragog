@@ -25,10 +25,8 @@ from qdrant_client.http.models import (
 
 from components.chunker import TextChunker
 from components.converter import ExportConverter
-from config import get_settings
+from config import settings
 from schemas.enrichment import ENTITY_FIELDS, EnrichedMeta
-
-settings = get_settings()
 
 
 #-----------------------------------------------------

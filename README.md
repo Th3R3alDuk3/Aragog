@@ -9,9 +9,9 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/python-3.13-E09B0A?style=flat-square&logo=python&logoColor=white" alt="Python 3.13">
+  <img src="https://img.shields.io/badge/python-3.14-E09B0A?style=flat-square&logo=python&logoColor=white" alt="Python 3.14">
   <img src="https://img.shields.io/badge/MCP-streamable--http-F97316?style=flat-square" alt="MCP streamable-http">
-  <img src="https://img.shields.io/badge/OpenWebUI-%E2%89%A5%200.12.0-C2410C?style=flat-square" alt="OpenWebUI ≥ 0.12.0">
+  <img src="https://img.shields.io/badge/OpenWebUI-%E2%89%A5%200.13.5-C2410C?style=flat-square" alt="OpenWebUI ≥ 0.13.5">
   <img src="https://img.shields.io/badge/self--hosted-docker%20compose-8B4A2B?style=flat-square&logo=docker&logoColor=white" alt="Self-hosted via Docker Compose">
   <img src="https://img.shields.io/badge/license-MIT-1C1917?style=flat-square" alt="MIT license">
 </p>
@@ -80,7 +80,7 @@ working defaults:
 | Variable | Set it to |
 |:---|:---|
 | `ENRICHER_URL`<br>`ENRICHER_MODEL`<br>`ENRICHER_TOKEN` | An OpenAI-compatible endpoint whose model supports structured output (`json_schema`).<br>Preset is OpenRouter + `deepseek/deepseek-v4-flash` — just add your key. |
-| `JWT_SECRET` | OpenWebUI's `WEBUI_SECRET_KEY` — the server verifies OpenWebUI's JWTs with it. |
+| `JWT_ISSUER`<br>`JWT_JWKS_URI` | The Keycloak realm OpenWebUI signs users in with, `https://<keycloak>/realms/<realm>`, exactly as its tokens name it in `iss`,<br>and its signing keys, `<JWT_ISSUER>/protocol/openid-connect/certs`, as reached from the server.<br>For a corporate or self-signed CA, mount a PEM bundle with every CA to trust and set `SSL_CERT_FILE` to it. |
 | `QDRANT_TOKEN`<br>`DENSE_EMBEDDING_TOKEN`<br>… | Your own passwords (every example says `whatever`). |
 
 ### 2. Start
@@ -91,8 +91,9 @@ docker compose up -d --build
 
 The first start downloads the embedding and reranking models into `./data/huggingface`,
 which takes a while; the first index run fetches the chunker tokenizer and the BM25 model.
-Then set `HF_HUB_OFFLINE=1` so the server starts without internet. Name the services you
-want to skip the bundled ones, e.g. `docker compose up -d --build server qdrant`.
+Then set `HF_HUB_OFFLINE=1` so the server, embedder and reranker start without internet.
+Name the services you want to skip the bundled ones, e.g.
+`docker compose up -d --build server qdrant`.
 
 ### 3. Index documents
 
@@ -136,16 +137,44 @@ Each export must look like this:
 > [!NOTE]
 > Payload indexes, including the phrase index behind `exact_search`, are created together
 > with the collection — rebuild it after changing the chunker, the embedded fields or the
-> indexes; an older collection still answers, but by scanning every chunk.
+> indexes.
 
 ### 4. Connect OpenWebUI
 
-Point OpenWebUI's MCP integration at `http://HOST:8000/mcp` (streamable-http, auth type
-*Session*, so OpenWebUI sends the user's JWT). OpenWebUI ≥ 0.12.0 hands the server's MCP
-instructions — the search → read → cite workflow — to the model; give the RAG model the
-system prompt from [PROMPT.md](PROMPT.md), which restricts answers to the knowledge base and
-sets the citation format, and switch off its *Builtin Tools* — otherwise smaller models fall
-back to OpenWebUI's own knowledge tools when a search comes back empty.
+Sign the users of OpenWebUI 0.13.5 or newer in through the same Keycloak realm and point its
+MCP integration at `http://HOST:8000/mcp` (streamable-http, auth type *OAuth*, so OpenWebUI
+passes on the user's Keycloak access token; the server checks its RS256 signature and issuer
+and limits the rate per `sub`). OpenWebUI hands the server's MCP instructions — the
+search → read → cite workflow — to the model; give the RAG model the system prompt from
+[PROMPT.md](PROMPT.md), which restricts answers to the knowledge base and sets the citation
+format, and switch off its *Builtin Tools* — otherwise models also call OpenWebUI's own
+knowledge tools, whose definitions take context on every call.
+
+#### Context window
+
+OpenWebUI resends every tool result with each model call, so what the agent searched and read
+fills the context: a search costs about 0.7k tokens, reading five chunks with their document
+metadata 5–7k. A question about one document takes 2–8 tool rounds, one across several
+documents ("in which documents …") up to 17 rounds and 35 calls. Turn on OpenWebUI's context
+compaction, which also runs between tool calls; `/status` in a chat shows how full it is. For
+models with the common 131k window:
+
+```bash
+ENABLE_CONTEXT_COMPACTION=true
+CONTEXT_COMPACTION_TOKEN_THRESHOLD=100000   # ~75 % of the smallest window
+CONTEXT_COMPACTION_TOKEN_CAP=100000         # ~75 % of the largest window
+CONTEXT_COMPACTION_RETENTION_PERCENTAGE=40  # recent messages kept verbatim
+```
+
+Models with a larger window raise the threshold up to the cap with the advanced param
+`compact_token_threshold`. OpenWebUI's `CHAT_RESPONSE_MAX_TOOL_CALL_ITERATIONS` (default 1024)
+caps the tool rounds per answer — at the limit the model answers with what it has — but
+applies to every model and tool server; to slow down a single model, give it a search budget
+in its system prompt instead. `SEARCH_TOP_K_AFTER` (hits per search) and `CHUNKER_MAX_TOKENS`
+(chunk size, needs a reindex) shrink the results themselves. Keep OpenWebUI's
+`TOOL_OUTPUT_MAX_CHARS` unset or above 50,000: the largest result, `read_neighbors` with three
+ids and window 2, returns up to 12 chunks (about 40,000 characters at the default chunk size,
+plus document metadata), and a cut drops chunks mid-text.
 
 ---
 
@@ -159,8 +188,8 @@ back to OpenWebUI's own knowledge tools when a search comes back empty.
 | `exact_search(phrase, query)` | Chunks containing an exact word sequence (codes, § references, names), ranked by the query |
 | `filtered_search(query, …)` | Hybrid + exact filter on keywords, entities, document metadata and dates; without a query it lists each matching document once |
 | `list_document_fields(field)` | Document metadata fields with their most common values and chunk counts — the values `filtered_search` takes |
-| `read_chunks(chunk_ids)` | Full content of chunks by id, with title, link to cite, document metadata, keywords, entities and dates for `filtered_search` |
-| `read_neighbors(chunk_ids, window)` | The same for the chunks surrounding a hit |
+| `read_chunks(chunk_ids)` | Full content of chunks by id, grouped by document with title, link to cite and document metadata; keywords, entities and dates for `filtered_search` |
+| `read_neighbors(chunk_ids, window)` | The same for the chunks before and after hits already read |
 
 Searches return chunk ids with title and snippet — the agent picks from those and reads on.
 
@@ -168,7 +197,7 @@ Searches return chunk ids with title and snippet — the agent picks from those 
 
 ## 🛠️ Development
 
-Needs `uv` and Python 3.13. Run the backing services in Docker and the server on the host —
+Needs `uv` and Python 3.14. Run the backing services in Docker and the server on the host —
 they are published locally, so first point `.env` at localhost instead of the compose
 hostnames:
 

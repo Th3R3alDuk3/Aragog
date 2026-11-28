@@ -1,5 +1,3 @@
-from functools import cache
-
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -16,9 +14,9 @@ class Settings(BaseSettings):
     search_top_k_before: int
     search_top_k_after: int
     tool_timeout: int
-    # Auth (OpenWebUI JWT)
-    jwt_secret: str
-    jwt_algorithm: str
+    # Auth (Keycloak)
+    jwt_issuer: str
+    jwt_jwks_uri: str
     # Document Store
     qdrant_url: str
     qdrant_token: str
@@ -55,6 +53,4 @@ class Settings(BaseSettings):
     reranker_score_threshold: float
 
 
-@cache
-def get_settings() -> Settings:
-    return Settings()
+settings = Settings()  # pyright: ignore[reportCallIssue]

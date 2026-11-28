@@ -1,17 +1,18 @@
 [project]
 name = "A-RAG-OG"
-version = "0.7.0"
+version = "0.8.0"
 description = "Agentic RAG, Off Grid — a self-hosted hybrid-RAG MCP server for OpenWebUI"
 readme = "README.md"
-requires-python = ">=3.13"
+requires-python = ">=3.14"
 dependencies = [
-    "fastembed-haystack>=3.0.0",
-    "fastmcp>=4.1.4",
-    "haystack-ai>=3.4.1",
-    "pydantic-settings>=2.16.2",
+    "fastembed-haystack>=3.0.1",
+    "fastmcp>=4.2.6",
+    "haystack-ai>=3.5.0",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.3",
     "qdrant-client>=1.20.0",
-    "qdrant-haystack>=13.1.0",
-    "semchunk>=3.2.5",
+    "qdrant-haystack>=14.0.0",
+    "semchunk>=4.1.1",
     "tokenizers>=0.23.3",
-    "vllm-haystack>=3.0.1",
+    "vllm-haystack>=3.2.0",
 ]

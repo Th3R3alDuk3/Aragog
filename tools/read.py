@@ -13,24 +13,39 @@ from qdrant_client.http.models import (
     MatchValue,
 )
 
-from config import get_settings
-from schemas.results import ChunkContent, ReadResult
-
-settings = get_settings()
+from config import settings
+from schemas.results import ChunkContent, DocumentChunks, ReadResult
 
 
 def _read_response(
     documents: list[Document],
+    no_match_hint: str = (
+        "No chunks found. Pass the full ids exactly as returned by a search."
+    ),
 ) -> ReadResult:
-    return ReadResult(
-        hint="" if documents else (
-            "No chunks found. Pass the full ids exactly as returned by a search."
-        ),
-        chunks=[ChunkContent.model_validate({
+
+    # title, url and document metadata once per document, not per chunk
+    grouped: dict[str, DocumentChunks] = {}
+
+    for document in documents:
+
+        version = document.meta["hash"]
+        if version not in grouped:
+            grouped[version] = DocumentChunks(
+                title=document.meta["title"],
+                url=document.meta["url"],
+                document_meta=document.meta["document_meta"],
+                chunks=[],
+            )
+        grouped[version].chunks.append(ChunkContent.model_validate({
             **document.meta,
             "id": document.id,
             "content": document.content,
-        }) for document in documents],
+        }))
+
+    return ReadResult(
+        hint="" if grouped else no_match_hint,
+        documents=list(grouped.values()),
     )
 
 
@@ -38,9 +53,9 @@ def _read_response(
     name="read_chunks",
     title="Read chunks",
     description=(
-        "Read chunks in full by id (from a search result). Returns the complete "
-        "text of each with title, link to cite and document metadata, and "
-        "the keywords, entities and dates for `filtered_search`."
+        "Read chunks in full by id. Returns them grouped by document, each "
+        "with its title, link to cite and metadata, and every chunk's text "
+        "with the keywords, entities and dates for `filtered_search`."
     ),
     annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False),
     timeout=settings.tool_timeout,
@@ -49,7 +64,7 @@ async def read_chunks(
     ctx: Context,
     chunk_ids: Annotated[list[str], Field(
         min_length=1, max_length=5,
-        description="The chunk ids to read in full. At most 5 search hits.",
+        description="Ids from search hits, at most 5.",
     )],
 ) -> ReadResult:
 
@@ -64,11 +79,9 @@ async def read_chunks(
     name="read_neighbors",
     title="Read surrounding chunks",
     description=(
-        "Read the given chunks together with the chunks immediately before "
-        "and after them in their document, in document order — "
-        "recovers the context around a promising hit. Returns the complete "
-        "text of each with title, link to cite and document metadata, and "
-        "the keywords, entities and dates for `filtered_search`."
+        "Read the chunks before and after the given ones in their document, "
+        "in document order — context around a hit already read; the given "
+        "chunks are not repeated. Returns the same shape as `read_chunks`."
     ),
     annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False),
     timeout=settings.tool_timeout,
@@ -77,15 +90,12 @@ async def read_neighbors(
     ctx: Context,
     chunk_ids: Annotated[list[str], Field(
         min_length=1, max_length=3,
-        description=(
-            "The chunk ids (from a search result) to read the surrounding "
-            "context of. At most 3; call again for more."
-        ),
+        description="Ids of chunks already read, at most 3; call again for more.",
     )],
     window: Annotated[int, Field(
         ge=1, le=2,
         default=1,
-        description="Chunks before and after each id. Defaults to 1.",
+        description="Chunks before and after each id.",
     )],
 ) -> ReadResult:
 
@@ -117,11 +127,19 @@ async def read_neighbors(
         ]))
 
     neighbors = await document_store.filter_documents_async(
-        filters=Filter(should=conditions))
+        filters=Filter(
+            should=conditions,
+            must_not=[FieldCondition(
+                key="id",
+                match=MatchAny(any=[seed.id for seed in seeds]),
+            )],
+        ))
 
     neighbors.sort(key=lambda document: (
         document.meta["hash"],
         document.meta["chunk_index"],
     ))
 
-    return _read_response(neighbors)
+    return _read_response(neighbors, no_match_hint=(
+        "The given chunks have no neighbors: each is a whole document."
+    ))
