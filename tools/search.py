@@ -18,12 +18,9 @@ from qdrant_client.http.models import (
     MatchPhrase,
 )
 
-from config import get_settings
+from config import settings
 from schemas.enrichment import ENTITY_FIELDS
 from schemas.results import SearchHit, SearchResult
-
-settings = get_settings()
-
 
 Query = Annotated[
     str,
@@ -66,10 +63,9 @@ def _search_response(
         hits=[SearchHit(
             id=document.id,
             # reranked, so never None
-            score=cast(float, document.score),
+            score=round(cast(float, document.score), 3),
             source=document.meta["source"],
             page=document.meta.get("page_number"),
-            headings=document.meta["headings"],
             snippet=(document.meta.get("context") or document.content or "")[:300],
         ) for document in documents],
     )
@@ -79,11 +75,7 @@ def _search_response(
     name="keyword_and_semantic_search",
     title="Keyword + semantic search",
     description=(
-        "Search the knowledge base by meaning and keywords at once. The "
-        "default — use it unless you need a single modality, a verbatim phrase "
-        "(`exact_search`) or metadata filters (`filtered_search`). Decompose "
-        "complex questions into several searches. Returns ranked chunks as ids "
-        "with a short snippet; read promising ones with `read_chunks`."
+        "Search by meaning and keywords at once — the default search."
     ),
     annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False),
     timeout=settings.tool_timeout,
@@ -109,11 +101,7 @@ async def keyword_and_semantic_search(
     name="semantic_search",
     title="Semantic search",
     description=(
-        "Search by meaning only — the dense half of "
-        "`keyword_and_semantic_search`. Use when keyword hits crowd out "
-        "paraphrases; otherwise prefer `keyword_and_semantic_search`. Returns "
-        "ranked chunks as ids with a short snippet; read promising ones with "
-        "`read_chunks`."
+        "Search by meaning only. Use when keyword hits crowd out paraphrases."
     ),
     annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False),
     timeout=settings.tool_timeout,
@@ -143,12 +131,9 @@ async def semantic_search(
     name="keyword_search",
     title="Keyword search",
     description=(
-        "Search by keywords only (BM25: stemmed, any order) — the sparse half "
-        "of `keyword_and_semantic_search`. Use for single terms when "
-        "meaning-based hits drift; for a name or exact word sequence use "
-        "`exact_search`; otherwise prefer `keyword_and_semantic_search`. "
-        "Returns ranked chunks as ids with a short snippet; read promising "
-        "ones with `read_chunks`."
+        "Search by keywords only (BM25: stemmed, any order). Use for single "
+        "terms when meaning-based hits drift; for names or exact word "
+        "sequences use `exact_search`."
     ),
     annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False),
     timeout=settings.tool_timeout,
@@ -185,11 +170,10 @@ async def keyword_search(
     name="exact_search",
     title="Exact phrase search",
     description=(
-        "Search chunks that contain an exact word sequence — codes, "
-        "identifiers, § references, names or quoted wording. Case-insensitive, "
-        "punctuation is ignored, word order matters; matches are ranked by "
-        "the query, or by the phrase itself without one. Returns ranked chunks "
-        "as ids with a short snippet; read promising ones with `read_chunks`."
+        "Search chunks containing an exact word sequence — codes, identifiers, "
+        "§ references, names or quoted wording. Case and punctuation are "
+        "ignored, word order matters; matches are ranked by the query, or by "
+        "the phrase without one."
     ),
     annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False),
     timeout=settings.tool_timeout,
@@ -201,7 +185,7 @@ async def exact_search(
     ), Field(
         description=(
             "The word sequence as it appears in the text, e.g. `RX-7800-B`, "
-            "`§ 823 BGB` or `Wilma Wundersinn`."
+            "`§ 823 BGB` or `Max Mustermann`."
         ),
     )],
     query: Annotated[str, StringConstraints(
@@ -243,11 +227,9 @@ async def exact_search(
     name="filtered_search",
     title="Filtered search",
     description=(
-        "Hybrid search restricted by metadata — needs at least one filter: "
-        "within a list any value matches, across filters all must match. Take "
-        "keyword and entity values from chunks read with `read_chunks`. "
-        "Returns ranked chunks as ids with a short snippet; read promising "
-        "ones with `read_chunks`."
+        "Hybrid search restricted by metadata; needs at least one filter. "
+        "Within a list any value matches, across filters all must match. Take "
+        "keyword and entity values from chunks you have read."
     ),
     annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False),
     timeout=settings.tool_timeout,
@@ -371,10 +353,8 @@ async def filtered_search(
     title="Find related chunks",
     description=(
         "Find further chunks sharing entities (persons, organizations, "
-        "products, locations) with the given ones — associative multi-hop "
-        "from an earlier hit. Ranked against the query, excluding the given "
-        "chunks. Returns ranked chunks as ids with a short snippet; read "
-        "promising ones with `read_chunks`."
+        "products, locations) with the given ones — multi-hop from a good "
+        "hit. Ranked against the query; the given chunks are excluded."
     ),
     annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False),
     timeout=settings.tool_timeout,

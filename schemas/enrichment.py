@@ -1,60 +1,65 @@
+from operator import not_
+
 from pydantic import BaseModel, Field
 
 
 class FilterMeta(BaseModel):
     keywords: list[str] = Field(
         default=[],
+        exclude_if=not_,
         description=(
-            "3-8 single words or short noun phrases (max 3 words each) "
-            "capturing the most salient domain terms and named concepts as "
-            "they appear in the text (e.g. ['Garantiezeit', 'Lieferdatum']), "
-            "excluding names already captured as entities. For abbreviations "
-            "and acronyms include both the short and the expanded form "
-            "(e.g. ['AGB', 'Allgemeine Geschäftsbedingungen']). Never full "
-            "sentences. Empty list if none stand out."
+            "3-8 salient domain terms or named concepts as written in the "
+            "text, each a word or a noun phrase of at most 3 words (e.g. "
+            "['Garantiezeit', 'Lieferdatum']), excluding names already captured "
+            "as entities. Give abbreviations in both forms (e.g. ['AGB', "
+            "'Allgemeine Geschäftsbedingungen']). Never full sentences. Empty "
+            "list if none stand out."
         ),
     )
     dates: list[str] = Field(
         default=[],
+        exclude_if=not_,
         description=(
-            "All distinct dates the chunk refers to, each normalized to ISO format "
-            "YYYY-MM-DD (e.g. ['2023-04-01', '2024-12-31']). Empty list if the chunk "
-            "states no clear date."
+            "Every distinct date the chunk refers to, as ISO YYYY-MM-DD (e.g. "
+            "['2023-04-01', '2024-12-31']). Empty list if no date is clear."
         ),
     )
     ent_persons: list[str] = Field(
         default=[],
+        exclude_if=not_,
         description=(
-            "People explicitly mentioned in this chunk. Always use the most "
-            "complete name the chunk provides, not short or inflected forms "
-            "(e.g. ['Angela Merkel'], not ['Merkel', 'Frau Merkel']), so the "
-            "same person gets the same string in every chunk. Empty list if none."
+            "People named in the chunk, each by the fullest name it gives, "
+            "never a short or inflected form (e.g. ['Angela Merkel'], not "
+            "['Merkel', 'Frau Merkel']), so a person reads the same in every "
+            "chunk. Empty list if none."
         ),
     )
     ent_organizations: list[str] = Field(
         default=[],
+        exclude_if=not_,
         description=(
-            "Organizations mentioned in this chunk — companies, agencies, "
-            "institutions. Always use the most complete name the chunk provides "
-            "(e.g. ['Siemens AG'], not ['Siemens']), so the same organization "
-            "gets the same string in every chunk. Empty list if none."
+            "Companies, agencies and institutions named in the chunk, each by "
+            "the fullest name it gives (e.g. ['Siemens AG'], not ['Siemens']), "
+            "so an organization reads the same in every chunk. Empty list if "
+            "none."
         ),
     )
     ent_products: list[str] = Field(
         default=[],
+        exclude_if=not_,
         description=(
-            "Products, software or brands mentioned in this chunk. Always use "
-            "the most complete name the chunk provides, including version or "
-            "model where given (e.g. ['Windows 11'], not ['Windows']), so the "
-            "same product gets the same string in every chunk. Empty list if none."
+            "Products, software and brands named in the chunk, each by the "
+            "fullest name it gives, with version or model (e.g. ['Windows 11'], "
+            "not ['Windows']), so a product reads the same in every chunk. "
+            "Empty list if none."
         ),
     )
     ent_locations: list[str] = Field(
         default=[],
+        exclude_if=not_,
         description=(
-            "Geographic locations mentioned in this chunk — countries, cities, "
-            "regions. Use the base name, not inflected forms (e.g. ['Bayern'], "
-            "not ['Bayerns']). Empty list if none."
+            "Countries, cities and regions named in the chunk, in their base "
+            "form (e.g. ['Bayern'], not ['Bayerns']). Empty list if none."
         ),
     )
 
@@ -63,23 +68,20 @@ class EnrichedMeta(FilterMeta):
     context: str = Field(
         default="",
         description=(
-            "2-3 full sentences that situate this chunk within the overall "
-            "document AND state its key point: use the document title and the "
-            "heading path at the start of the chunk to name what the chunk is "
-            "about, then summarize what the chunk actually says (e.g. 'This "
-            "section of the Product X manual covers the warranty: 24 months "
-            "from delivery, wearing parts excluded.'). Do not simply repeat the "
-            "heading or title — write complete sentences describing the "
-            "chunk's content."
+            "2-3 full sentences that place the chunk in the document and state "
+            "its key point: name what it is about from the document title and "
+            "the heading path at its start, then summarize what it says (e.g. "
+            "'This section of the Product X manual covers the warranty: 24 "
+            "months from delivery, wearing parts excluded.'). Never just "
+            "repeat the heading or title."
         ),
     )
     hypothetical_questions: list[str] = Field(
         default=[],
         description=(
-            "2-3 distinct questions a user might ask that this chunk "
-            "directly answers, phrased naturally as a real query (e.g. "
-            "['Wie lange gilt die Garantie auf Produkt X?']). Empty list if "
-            "the chunk answers no clear question."
+            "2-3 distinct questions a user would naturally ask that the chunk "
+            "answers directly (e.g. ['Wie lange gilt die Garantie auf Produkt "
+            "X?']). Empty list if it answers none."
         ),
     )
 

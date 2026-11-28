@@ -13,38 +13,42 @@ from qdrant_client.http.models import (
     MatchValue,
 )
 
-from config import get_settings
-from schemas.results import ChunkContent, ReadResult
+from config import settings
+from schemas.results import ChunkContent, ReadResult, SourceChunks
 from services.rustfs import RustfsStore
-
-settings = get_settings()
 
 
 def _read_response(
     documents: list[Document],
     rustfs_store: RustfsStore,
+    no_match_hint: str = (
+        "No chunks found. Pass the full ids exactly as returned by a search."
+    ),
 ) -> ReadResult:
 
-    chunks: list[ChunkContent] = []
+    # one url per source: a presigned url costs ~180 tokens
+    sources: dict[str, SourceChunks] = {}
 
     for document in documents:
 
-        url = rustfs_store.presigned_url(document.meta["source"])
-        page = document.meta.get("page_number")
-        chunks.append(ChunkContent.model_validate({
+        source = document.meta["source"]
+        if source not in sources:
+            sources[source] = SourceChunks(
+                source=source,
+                url=rustfs_store.presigned_url(source),
+                modified_at=document.meta["modified_at"],
+                chunks=[],
+            )
+        sources[source].chunks.append(ChunkContent.model_validate({
             **document.meta,
             "id": document.id,
-            # fragment stays client-side, so the presigned signature is unaffected
-            "url": f"{url}#page={page}" if page else url,
-            "page": page,
+            "page": document.meta.get("page_number"),
             "content": document.content,
         }))
 
     return ReadResult(
-        hint="" if chunks else (
-            "No chunks found. Pass the full ids exactly as returned by a search."
-        ),
-        chunks=chunks,
+        hint="" if sources else no_match_hint,
+        sources=list(sources.values()),
     )
 
 
@@ -52,9 +56,10 @@ def _read_response(
     name="read_chunks",
     title="Read chunks",
     description=(
-        "Read chunks in full by id (from a search result). Returns the complete "
-        "text of each with source, page and modification date, the keywords, "
-        "entities and dates for `filtered_search`, and a temporary link to cite."
+        "Read chunks in full by id. Returns them grouped by source, each with "
+        "its modification date and a temporary link to cite, and every chunk's "
+        "text and page with the keywords, entities and dates for "
+        "`filtered_search`."
     ),
     annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False),
     timeout=settings.tool_timeout,
@@ -63,7 +68,7 @@ async def read_chunks(
     ctx: Context,
     chunk_ids: Annotated[list[str], Field(
         min_length=1, max_length=5,
-        description="The chunk ids to read in full. At most 5 search hits.",
+        description="Ids from search hits, at most 5.",
     )],
 ) -> ReadResult:
 
@@ -79,11 +84,10 @@ async def read_chunks(
     name="read_neighbors",
     title="Read surrounding chunks",
     description=(
-        "Read the given chunks together with the chunks immediately before "
-        "and after them in their source document, in document order — "
-        "recovers the context around a promising hit. Returns the complete "
-        "text of each with source, page and modification date, the keywords, "
-        "entities and dates for `filtered_search`, and a temporary link to cite."
+        "Read the chunks before and after the given ones in their source "
+        "document, in document order — context around a hit already read; the "
+        "given chunks are not repeated. Returns the same shape as "
+        "`read_chunks`."
     ),
     annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False),
     timeout=settings.tool_timeout,
@@ -92,15 +96,12 @@ async def read_neighbors(
     ctx: Context,
     chunk_ids: Annotated[list[str], Field(
         min_length=1, max_length=3,
-        description=(
-            "The chunk ids (from a search result) to read the surrounding "
-            "context of. At most 3; call again for more."
-        ),
+        description="Ids of chunks already read, at most 3; call again for more.",
     )],
     window: Annotated[int, Field(
         ge=1, le=2,
         default=1,
-        description="Chunks before and after each id. Defaults to 1.",
+        description="Chunks before and after each id.",
     )],
 ) -> ReadResult:
 
@@ -133,11 +134,19 @@ async def read_neighbors(
         ]))
 
     neighbors = await document_store.filter_documents_async(
-        filters=Filter(should=conditions))
+        filters=Filter(
+            should=conditions,
+            must_not=[FieldCondition(
+                key="id",
+                match=MatchAny(any=[seed.id for seed in seeds]),
+            )],
+        ))
 
     neighbors.sort(key=lambda document: (
         document.meta["source"],
         document.meta["chunk_index"],
     ))
 
-    return _read_response(neighbors, rustfs_store)
+    return _read_response(neighbors, rustfs_store, no_match_hint=(
+        "The given chunks have no neighbors: each is a whole document."
+    ))

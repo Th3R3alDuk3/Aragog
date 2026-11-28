@@ -35,11 +35,11 @@ class DoclingHybridChunker:
 
             for chunk_index, chunk in enumerate(chunks):
 
-                page_numbers = sorted({
+                page_number = min((
                     doc_item_prov.page_no
                     for doc_item in chunk.meta.doc_items
                     for doc_item_prov in doc_item.prov
-                })
+                ), default=None)
 
                 content_types = sorted({
                     doc_item.label.value
@@ -49,14 +49,14 @@ class DoclingHybridChunker:
                 content = self._chunker.contextualize(chunk)
 
                 all_chunks.append(Document(
+                    # 64 bits: collision-free, short for the agent to copy
                     id=sha256(
                         f"{document.meta['source']}:{chunk_index}:{content}".encode()
-                    ).hexdigest(),
+                    ).hexdigest()[:16],
                     content=content,
                     meta={
                         **document.meta,
-                        "headings": chunk.meta.headings or [],
-                        "page_number": min(page_numbers, default=None),
+                        "page_number": page_number,
                         "content_types": content_types,
                         "chunk_index": chunk_index,
                         "total_chunks": total_chunks,

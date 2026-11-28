@@ -1,5 +1,3 @@
-from functools import cache
-
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -64,6 +62,4 @@ class Settings(BaseSettings):
     reranker_score_threshold: float
 
 
-@cache
-def get_settings() -> Settings:
-    return Settings()
+settings = Settings()  # pyright: ignore[reportCallIssue]

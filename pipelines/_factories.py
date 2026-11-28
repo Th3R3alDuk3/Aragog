@@ -27,11 +27,9 @@ from qdrant_client.http.models import (
 )
 
 from components.chunker import DoclingHybridChunker
-from config import get_settings
+from config import settings
 from schemas.enrichment import ENTITY_FIELDS, EnrichedMeta
 from services.rustfs import RustfsStore
-
-settings = get_settings()
 
 
 #-----------------------------------------------------
